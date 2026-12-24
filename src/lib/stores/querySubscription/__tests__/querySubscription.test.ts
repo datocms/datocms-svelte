@@ -1,5 +1,5 @@
 import { render } from '@testing-library/svelte';
-import type { ChannelCreationUrlOptions, TokenOptions } from 'datocms-listen';
+import type { ChannelCreationUrlOptions, ProjectIdOptions, TokenOptions } from 'datocms-listen';
 import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -50,7 +50,7 @@ const channelResponse = () =>
 
 // Mounts a component that uses the store with these credentials.
 const subscribe = (
-	credentials: TokenOptions | ChannelCreationUrlOptions,
+	credentials: ChannelCreationUrlOptions | TokenOptions | ProjectIdOptions,
 	otherOptions: { enabled: false } | { onError?: (event: MessageEvent) => void } = {},
 	makeResponse: () => Response | Promise<Response> = channelResponse
 ) => {
@@ -151,6 +151,41 @@ describe('querySubscription', () => {
 		unmount();
 
 		expect(eventSource.close).toHaveBeenCalledTimes(1);
+	});
+
+	it('with only a project ID: sends X-Site-Id and no Authorization header', async () => {
+		const { fetcher } = subscribe({ projectId: '12345' });
+
+		await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+
+		const [url, init] = fetcher.mock.calls[0];
+		expect(url).toBe('https://graphql-listen.datocms.com');
+		expect(init?.headers).toStrictEqual({
+			Accept: 'application/json',
+			'X-Site-Id': '12345'
+		});
+	});
+
+	it('with a token and a project ID: sends the two headers', async () => {
+		const { fetcher } = subscribe({ token: 'XXX', projectId: '12345' });
+
+		await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+
+		expect(fetcher.mock.calls[0][1]?.headers).toStrictEqual({
+			Accept: 'application/json',
+			Authorization: 'Bearer XXX',
+			'X-Site-Id': '12345'
+		});
+	});
+
+	it('with no token, project ID or channel creation URL: emits an error and sends no request', async () => {
+		// The types refuse these options.
+		const { fetcher, store } = subscribe({} as unknown as TokenOptions);
+
+		await vi.waitFor(() => expect(get(store).error?.code).toBe('SUBSCRIPTION_NOT_STARTED'));
+
+		expect(get(store).status).toBe('closed');
+		expect(fetcher).not.toHaveBeenCalled();
 	});
 
 	it('when the route refuses the first request: emits the closed status and one error', async () => {
@@ -342,30 +377,40 @@ describe('querySubscription', () => {
 describe('the types of the options', () => {
 	const maybeToken = undefined as string | undefined;
 
-	it('require a token or a channel creation URL', () => {
+	it('require a token, a project ID or a channel creation URL', () => {
 		const accepted: QuerySubscriptionOptions<unknown, unknown>[] = [
 			{ query, token: 'XXX' },
 			{ query, token: 'XXX', baseUrl },
 			{ query, token: 'XXX', includeDrafts: true },
 			{ query, channelCreationUrl },
+			{ query, projectId: '12345' },
+			{ query, projectId: '12345', includeDrafts: false },
+			{ query, projectId: '12345', token: maybeToken },
+			{ query, projectId: '12345', token: 'XXX', includeDrafts: true, contentLink: 'v1' },
 			{ enabled: false },
 			{ enabled: false, query }
 		];
 
 		const refused: QuerySubscriptionOptions<unknown, unknown>[] = [
-			// @ts-expect-error no token and no channel creation URL
+			// @ts-expect-error no token, project ID or channel creation URL
 			{ query },
 			// @ts-expect-error the token is possibly undefined
 			{ query, token: maybeToken },
-			// @ts-expect-error a base URL needs a token
+			// @ts-expect-error a base URL needs a token or a project ID
 			{ query, baseUrl },
 			// @ts-expect-error a token and a channel creation URL exclude each other
 			{ query, token: 'XXX', channelCreationUrl },
 			// @ts-expect-error the route sets the options of the request
-			{ query, channelCreationUrl, includeDrafts: true }
+			{ query, channelCreationUrl, includeDrafts: true },
+			// @ts-expect-error the route selects the project
+			{ query, channelCreationUrl, projectId: '12345' },
+			// @ts-expect-error draft records need a token
+			{ query, projectId: '12345', includeDrafts: true },
+			// @ts-expect-error Content Link needs a token
+			{ query, projectId: '12345', contentLink: 'v1' }
 		];
 
-		expect(accepted).toHaveLength(6);
-		expect(refused).toHaveLength(5);
+		expect(accepted).toHaveLength(10);
+		expect(refused).toHaveLength(8);
 	});
 });

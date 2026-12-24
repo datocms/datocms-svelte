@@ -11,6 +11,7 @@ Live updates are great both to get instant previews of your content while editin
 
 - [Reference](#reference)
 - [Keep the API token on your server](#keep-the-api-token-on-your-server)
+- [Reading a public project without a token](#reading-a-public-project-without-a-token)
 - [Initialization options](#initialization-options)
 - [Disabling the subscription](#disabling-the-subscription)
 - [Connection status](#connection-status)
@@ -106,14 +107,33 @@ Some points to know about the route:
 
 An app with no server cannot keep a token secret: it uses the `token` option in place of `channelCreationUrl`, and everyone who opens the app can read the token.
 
+## Reading a public project without a token
+
+A public project lets anyone read its published content. Give the ID of the project in `projectId`, in place of `channelCreationUrl` or `token`:
+
+```js
+const subscription = querySubscription({
+  query: `
+    query AppQuery {
+      allBlogPosts(first: 10) {
+        title
+      }
+    }`,
+  projectId: '12345'
+});
+```
+
+The subscription receives only the published version of the records: `includeDrafts` and `contentLink` need a token. To send drafts to editors, use [the route of your server](#keep-the-api-token-on-your-server).
+
 ## Initialization options
 
 | prop               | type                                                                                       | required           | description                                                                                      | default                              |
 | ------------------ | ------------------------------------------------------------------------------------------ | ------------------ | ------------------------------------------------------------------------------------------------ | ------------------------------------ |
 | enabled            | boolean                                                                                    | :x:                | Whether the subscription has to be performed or not (see [Disabling the subscription](#disabling-the-subscription)) | true                                 |
 | query              | string \| [`TypedDocumentNode`](https://github.com/dotansimha/graphql-typed-document-node) | :white_check_mark: | The GraphQL query to subscribe                                                                   |                                      |
-| channelCreationUrl | string                                                                                     | unless `token` is set | The URL of [the route of your server](#keep-the-api-token-on-your-server) that creates the channel |                                      |
-| token              | string                                                                                     | unless `channelCreationUrl` is set | DatoCMS API token to use, in place of `channelCreationUrl`: only for an app with no server |                                      |
+| channelCreationUrl | string                                                                                     | unless `token` or `projectId` is set | The URL of [the route of your server](#keep-the-api-token-on-your-server) that creates the channel |                                      |
+| token              | string                                                                                     | unless `channelCreationUrl` or `projectId` is set | DatoCMS API token to use, in place of `channelCreationUrl`: only for an app with no server |                                      |
+| projectId          | string                                                                                     | unless `channelCreationUrl` or `token` is set | ID of [a public project](#reading-a-public-project-without-a-token), to read it with no token |                                      |
 | variables          | Object                                                                                     | :x:                | GraphQL variables for the query                                                                  |                                      |
 | includeDrafts      | boolean                                                                                    | :x:                | If true, draft records will be returned                                                          |                                      |
 | excludeInvalid     | boolean                                                                                    | :x:                | If true, invalid records will be filtered out                                                    |                                      |
@@ -142,7 +162,7 @@ When `enabled` is `false`:
 
 - no connection is ever opened;
 - the store emits `initialData` as its `data`, and `closed` as its `status`;
-- every other option becomes optional. TypeScript enforces this: `QuerySubscriptionOptions` is a union of `EnabledQuerySubscriptionOptions` (where `query` is required, together with a `channelCreationUrl` or a `token`) and `DisabledQuerySubscriptionOptions` (where they are not), so a disabled subscription type-checks with `initialData` alone.
+- every other option becomes optional. TypeScript enforces this: `QuerySubscriptionOptions` is a union of `EnabledQuerySubscriptionOptions` (where `query` is required, together with a `channelCreationUrl`, a `token` or a `projectId`) and `DisabledQuerySubscriptionOptions` (where they are not), so a disabled subscription type-checks with `initialData` alone.
 
 This is what lets a single component render both the static and the live version of a page, toggling one boolean.
 
