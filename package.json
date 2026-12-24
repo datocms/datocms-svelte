@@ -72,7 +72,7 @@
 	"type": "module",
 	"dependencies": {
 		"@datocms/content-link": "^0.3.19",
-		"datocms-listen": "^1.0.2",
+		"datocms-listen": "https://pkg.pr.new/datocms-listen@dd9b91a",
 		"datocms-structured-text-utils": "^6.0.1",
 		"svelte-intersection-observer": "^1.0.0"
 	},
