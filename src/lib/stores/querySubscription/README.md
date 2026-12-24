@@ -12,6 +12,7 @@ Live updates are great both to get instant previews of your content while editin
 - [Reference](#reference)
 - [Initialization options](#initialization-options)
 - [Disabling the subscription](#disabling-the-subscription)
+- [Reading a public project without a token](#reading-a-public-project-without-a-token)
 - [Connection status](#connection-status)
 - [Error object](#error-object)
 - [Example](#example)
@@ -34,7 +35,8 @@ const subscription = querySubscription(options: Options);
 | ------------------ | ------------------------------------------------------------------------------------------ | ------------------ | ------------------------------------------------------------------------------------------------ | ------------------------------------ |
 | enabled            | boolean                                                                                    | :x:                | Whether the subscription has to be performed or not (see [Disabling the subscription](#disabling-the-subscription)) | true                                 |
 | query              | string \| [`TypedDocumentNode`](https://github.com/dotansimha/graphql-typed-document-node) | :white_check_mark: | The GraphQL query to subscribe                                                                   |                                      |
-| token              | string                                                                                     | :white_check_mark: | DatoCMS API token to use                                                                         |                                      |
+| token              | string                                                                                     | :white_check_mark: | DatoCMS API token to use                                                                     |                                      |
+| projectId          | string                                                                                     | :x:                | ID of a public project, to read it without a `token` (see [below](#reading-a-public-project-without-a-token))                                    |                                      |
 | variables          | Object                                                                                     | :x:                | GraphQL variables for the query                                                                  |                                      |
 | includeDrafts      | boolean                                                                                    | :x:                | If true, draft records will be returned                                                          |                                      |
 | excludeInvalid     | boolean                                                                                    | :x:                | If true, invalid records will be filtered out                                                    |                                      |
@@ -63,9 +65,38 @@ When `enabled` is `false`:
 
 - no connection is ever opened, and no API token is needed;
 - the store emits `initialData` as its `data`, and `closed` as its `status`;
-- every other option becomes optional. TypeScript enforces this: `QuerySubscriptionOptions` is a union of `EnabledQuerySubscriptionOptions` (where `query` and `token` are required) and `DisabledQuerySubscriptionOptions` (where they are not), so a disabled subscription type-checks with `initialData` alone.
+- every other option becomes optional. TypeScript enforces this: `QuerySubscriptionOptions` is a union of `EnabledQuerySubscriptionOptions` (where `query` is required) and `DisabledQuerySubscriptionOptions` (where they are not), so a disabled subscription type-checks with `initialData` alone.
 
 This is what lets a single component render both the static and the live version of a page, toggling one boolean.
+
+## Reading a public project without a token
+
+A public project lets anyone read its published content. Give the ID of the
+project in `projectId`, and no `token`:
+
+```js
+const subscription = querySubscription({
+  query: `
+    query AppQuery {
+      allBlogPosts(first: 10) {
+        title
+      }
+    }`,
+  projectId: '12345'
+});
+```
+
+Without a token:
+
+- the subscription receives only the published version of the records;
+- `includeDrafts` and `contentLink` are not available: TypeScript refuses them
+  when `token` is absent or possibly undefined. At run time the server refuses
+  them, and the store emits
+  the error as its `error`.
+
+Every other subscription needs a `token`. TypeScript refuses options with no
+`token` and no `projectId`. At run time, with neither, the store sends no request: it emits the
+status `closed` and an error with the code `SUBSCRIPTION_NOT_STARTED`.
 
 ## Connection status
 

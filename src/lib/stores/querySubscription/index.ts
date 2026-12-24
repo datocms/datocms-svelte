@@ -2,13 +2,14 @@ import {
 	subscribeToQuery,
 	type ChannelErrorData,
 	type ConnectionStatus,
+	type DistributiveOmit,
 	type Options,
 	type UnsubscribeFn
 } from 'datocms-listen';
 import { onMount } from 'svelte';
 import { writable } from 'svelte/store';
 
-export type SubscribeToQueryOptions<QueryResult, QueryVariables> = Omit<
+export type SubscribeToQueryOptions<QueryResult, QueryVariables> = DistributiveOmit<
 	Options<QueryResult, QueryVariables>,
 	'onStatusChange' | 'onUpdate' | 'onChannelError'
 >;
@@ -37,6 +38,22 @@ export type Subscription<QueryResult> = {
 	status: ConnectionStatus | null;
 };
 
+/**
+ * Makes the error that the store emits when `subscribeToQuery` rejects, for
+ * example when the options have no `token` and no `projectId`, or when the
+ * server refuses the registration request with a 4xx status.
+ */
+function subscriptionNotStartedError(error: unknown): ChannelErrorData {
+	return {
+		code: 'SUBSCRIPTION_NOT_STARTED',
+		message: error instanceof Error ? error.message : String(error),
+		fatal: true,
+		...(error && typeof error === 'object' && 'response' in error
+			? { response: error.response }
+			: {})
+	};
+}
+
 export function querySubscription<QueryResult = unknown, QueryVariables = unknown>(
 	options: QuerySubscriptionOptions<QueryResult, QueryVariables>
 ) {
@@ -58,25 +75,34 @@ export function querySubscription<QueryResult = unknown, QueryVariables = unknow
 			return;
 		}
 
-		let unsubscribe: UnsubscribeFn | null;
+		let unsubscribe: UnsubscribeFn | null = null;
 
 		async function subscribe() {
-			unsubscribe = await subscribeToQuery<QueryResult, QueryVariables>({
-				...subscribeToQueryOptions,
-				onStatusChange: (status) => {
-					update((old) => ({ ...old, status }));
-				},
-				onUpdate: (updateData) => {
-					update((old) => ({
-						...old,
-						error: null,
-						data: updateData.response.data
-					}));
-				},
-				onChannelError: (errorData) => {
-					update((old) => ({ ...old, error: errorData, data: null }));
-				}
-			});
+			try {
+				unsubscribe = await subscribeToQuery<QueryResult, QueryVariables>({
+					...subscribeToQueryOptions,
+					onStatusChange: (status) => {
+						update((old) => ({ ...old, status }));
+					},
+					onUpdate: (updateData) => {
+						update((old) => ({
+							...old,
+							error: null,
+							data: updateData.response.data
+						}));
+					},
+					onChannelError: (errorData) => {
+						update((old) => ({ ...old, error: errorData, data: null }));
+					}
+				});
+			} catch (e) {
+				// The subscription did not start.
+				update((old) => ({
+					...old,
+					error: subscriptionNotStartedError(e),
+					status: 'closed'
+				}));
+			}
 		}
 
 		subscribe();
