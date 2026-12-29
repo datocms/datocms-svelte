@@ -51,14 +51,13 @@ The GraphQL query returns data that the `VideoPlayer` component automatically us
 
 ## Example
 
-```svelte {"id":"01HP46D8MDP5Y76HY78BNPWHB2"}
-<script>
+Load the data on your server, so that the API token does not reach the browser:
 
-import { onMount } from 'svelte';
+```js
+// src/routes/+page.server.js
+import { env } from '$env/dynamic/private';
 
-import { VideoPlayer } from '@datocms/svelte';
-
-const query = gql`
+const query = `
   query {
     blogPost {
       title
@@ -90,30 +89,35 @@ const query = gql`
   }
 `;
 
-export let data = null;
-
-onMount(async () => {
+export async function load({ fetch }) {
   const response = await fetch('https://graphql.datocms.com/', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: "Bearer AN_API_TOKEN",
+      Authorization: `Bearer ${env.PRIVATE_DATOCMS_READONLY_API_TOKEN}`
     },
     body: JSON.stringify({ query })
-  })
+  });
 
-  const json = await response.json()
+  const json = await response.json();
 
-  data = json.data;
-});
+  return json.data;
+}
+```
 
+Then render it in the page:
+
+```svelte {"id":"01HP46D8MDP5Y76HY78BNPWHB2"}
+<!-- src/routes/+page.svelte -->
+<script>
+  import { VideoPlayer } from '@datocms/svelte';
+
+  export let data;
 </script>
 
 <article>
-  {#if data}
-    <h1>{{ data.blogPost.title }}</h1>
-    <VideoPlayer data={data.blogPost.cover.video} />
-  {/if}
+  <h1>{data.blogPost.title}</h1>
+  <VideoPlayer data={data.blogPost.cover.video} />
 </article>
 ```
 

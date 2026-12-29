@@ -61,16 +61,13 @@ Even though their purpose is the same, there are some significant differences be
 
 For a fully working example take a look at [`routes` directory](https://github.com/datocms/datocms-svelte/tree/main/src/routes/image/+page.svelte).
 
-Here is a minimal starting point:
+Here is a minimal starting point. Load the data on your server, so that the API token does not reach the browser:
 
-```svelte
-<script>
+```js
+// src/routes/+page.server.js
+import { env } from '$env/dynamic/private';
 
-import { onMount } from 'svelte';
-
-import { Image, NakedImage } from '@datocms/svelte';
-
-const query = gql`
+const query = `
   query {
     blogPost {
       title
@@ -89,7 +86,7 @@ const query = gql`
           base64
           # background color placeholder
           bgColor
-          # you can omit `sizes` if you explicitly pass the `sizes` prop to the image component
+          # you can omit sizes if you explicitly pass the sizes prop to the image component
           sizes
         }
       }
@@ -97,29 +94,34 @@ const query = gql`
   }
 `;
 
-export let data = null;
-
-onMount(async () => {
+export async function load({ fetch }) {
   const response = await fetch('https://graphql.datocms.com/', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: "Bearer AN_API_TOKEN",
+      Authorization: `Bearer ${env.PRIVATE_DATOCMS_READONLY_API_TOKEN}`
     },
     body: JSON.stringify({ query })
-  })
+  });
 
-  const json = await response.json()
+  const json = await response.json();
 
-  data = json.data;
-});
+  return json.data;
+}
+```
 
+Then render it in the page:
+
+```svelte
+<!-- src/routes/+page.svelte -->
+<script>
+  import { Image, NakedImage } from '@datocms/svelte';
+
+  export let data;
 </script>
 
-{#if data}
-	<Image data={data.blogPost.cover.responsiveImage} />
-	<NakedImage data={data.blogPost.cover.responsiveImage} />
-{/if}
+<Image data={data.blogPost.cover.responsiveImage} />
+<NakedImage data={data.blogPost.cover.responsiveImage} />
 ```
 
 ## The `ResponsiveImage` object

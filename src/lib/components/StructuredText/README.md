@@ -26,12 +26,11 @@ import { StructuredText } from '@datocms/svelte';
 
 ## Basic usage
 
-```svelte
-<script>
+Load the data on your server, so that the API token does not reach the browser:
 
-import { onMount } from 'svelte';
-
-import { StructuredText } from '@datocms/svelte';
+```js
+// src/routes/+page.server.js
+import { env } from '$env/dynamic/private';
 
 const query = `
   query {
@@ -44,30 +43,35 @@ const query = `
   }
 `;
 
-export let data = null;
-
-onMount(async () => {
+export async function load({ fetch }) {
   const response = await fetch('https://graphql.datocms.com/', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: "Bearer AN_API_TOKEN",
+      Authorization: `Bearer ${env.PRIVATE_DATOCMS_READONLY_API_TOKEN}`
     },
     body: JSON.stringify({ query })
-  })
+  });
 
-  const json = await response.json()
+  const json = await response.json();
 
-  data = json.data;
-});
+  return json.data;
+}
+```
 
+Then render it in the page:
+
+```svelte
+<!-- src/routes/+page.svelte -->
+<script>
+  import { StructuredText } from '@datocms/svelte';
+
+  export let data;
 </script>
 
 <article>
-  {#if data}
-    <h1>{{ data.blogPost.title }}</h1>
-    <StructuredText data={data.blogPost.content} />
-  {/if}
+  <h1>{data.blogPost.title}</h1>
+  <StructuredText data={data.blogPost.content} />
 </article>
 ```
 
@@ -84,18 +88,12 @@ You need to use custom components in the following cases:
 
 Here is an example using custom components for blocks, inline blocks, inline records and links to records. Take a look at the [test fixtures](https://github.com/datocms/datocms-svelte/tree/main/src/lib/components/StructuredText/__tests__/__fixtures__) to see examples on how to implement these components.
 
-```svelte
-<script>
-import { onMount } from 'svelte';
+Load the data on your server, so that the API token does not reach the browser:
+
+```js
+// src/routes/+page.server.js
+import { env } from '$env/dynamic/private';
 import { executeQuery } from '@datocms/cda-client';
-
-import { isBlock, isInlineItem, isItemLink } from 'datocms-structured-text-utils';
-
-import { StructuredText } from '@datocms/svelte';
-
-import Block from './Block.svelte';
-import InlineItem from './InlineItem.svelte';
-import ItemLink from './ItemLink.svelte';
 
 const query = `
   query {
@@ -137,27 +135,38 @@ const query = `
   }
 `;
 
-export let data = null;
+export async function load() {
+  return executeQuery(query, { token: env.PRIVATE_DATOCMS_READONLY_API_TOKEN });
+}
+```
 
-onMount(async () => {
-  data = await executeQuery(query, { token: '<YOUR-API-TOKEN>' });
-});
+Then render it in the page:
 
+```svelte
+<!-- src/routes/+page.svelte -->
+<script>
+  import { isBlock, isInlineItem, isItemLink } from 'datocms-structured-text-utils';
+
+  import { StructuredText } from '@datocms/svelte';
+
+  import Block from './Block.svelte';
+  import InlineItem from './InlineItem.svelte';
+  import ItemLink from './ItemLink.svelte';
+
+  export let data;
 </script>
 
 <article>
-  {#if data}
-    <h1>{{ data.blogPost.title }}</h1>
-    <datocms-structured-text
-      data={data.blogPost.content}
-      components={[
-        [isInlineItem, InlineItem],
-        [isItemLink, ItemLink],
-        [isBlock, Block]
-        [isInlineBlock, InlineBlock]
-      ]}
-    />
-  {/if}
+  <h1>{data.blogPost.title}</h1>
+  <datocms-structured-text
+    data={data.blogPost.content}
+    components={[
+      [isInlineItem, InlineItem],
+      [isItemLink, ItemLink],
+      [isBlock, Block]
+      [isInlineBlock, InlineBlock]
+    ]}
+  />
 </article>
 ```
 

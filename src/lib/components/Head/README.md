@@ -23,51 +23,57 @@ You can use `<Head />` your components, and it will inject title, meta and link 
 
 ## Example
 
-Here is an example:
+Load the data on your server, so that the API token does not reach the browser:
 
-```svelte
-<script>
-	import { onMount } from 'svelte';
+```js
+// src/routes/+page.server.js
+import { env } from '$env/dynamic/private';
 
-	import { Head } from '@datocms/svelte';
-
-	const query = `
-    query {
-      page: homepage {
-        title
-        seo: _seoMetaTags {
-          attributes
-          content
-          tag
-        }
-      }
-      site: _site {
-        favicon: faviconMetaTags {
-          attributes
-          content
-          tag
-        }
+const query = `
+  query {
+    page: homepage {
+      title
+      seo: _seoMetaTags {
+        attributes
+        content
+        tag
       }
     }
-  `;
+    site: _site {
+      favicon: faviconMetaTags {
+        attributes
+        content
+        tag
+      }
+    }
+  }
+`;
 
-	export let data = null;
+export async function load({ fetch }) {
+  const response = await fetch('https://graphql.datocms.com/', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${env.PRIVATE_DATOCMS_READONLY_API_TOKEN}`
+    },
+    body: JSON.stringify({ query })
+  });
 
-	onMount(async () => {
-		const response = await fetch('https://graphql.datocms.com/', {
-			method: 'POST',
-			headers: {
-				'Content-Type': 'application/json',
-				Authorization: 'Bearer AN_API_TOKEN'
-			},
-			body: JSON.stringify({ query })
-		});
+  const json = await response.json();
 
-		const json = await response.json();
+  return json.data;
+}
+```
 
-		data = [...json.data.page.seo, ...json.data.site.favicon];
-	});
+Then render it in the page:
+
+```svelte
+<!-- src/routes/+page.svelte -->
+<script>
+  import { Head } from '@datocms/svelte';
+
+  export let data;
 </script>
 
-<Head {data} />
+<Head data={[...data.page.seo, ...data.site.favicon]} />
 ```
