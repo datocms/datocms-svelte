@@ -1,14 +1,16 @@
 import {
+	RequestRefusedError,
 	subscribeToQuery,
 	type ChannelErrorData,
 	type ConnectionStatus,
+	type DistributiveOmit,
 	type Options,
 	type UnsubscribeFn
 } from 'datocms-listen';
 import { onMount } from 'svelte';
 import { writable } from 'svelte/store';
 
-export type SubscribeToQueryOptions<QueryResult, QueryVariables> = Omit<
+export type SubscribeToQueryOptions<QueryResult, QueryVariables> = DistributiveOmit<
 	Options<QueryResult, QueryVariables>,
 	'onStatusChange' | 'onUpdate' | 'onChannelError'
 >;
@@ -37,6 +39,24 @@ export type Subscription<QueryResult> = {
 	status: ConnectionStatus | null;
 };
 
+/**
+ * Makes the error that the store emits when the subscription does not start or
+ * stops, for example when the server refuses a request with a 3xx or 4xx status.
+ */
+function subscriptionError(
+	code: 'SUBSCRIPTION_NOT_STARTED' | 'SUBSCRIPTION_STOPPED',
+	error: unknown
+): ChannelErrorData {
+	return {
+		code,
+		message: error instanceof Error ? error.message : String(error),
+		fatal: true,
+		...(error && typeof error === 'object' && 'response' in error
+			? { response: error.response }
+			: {})
+	};
+}
+
 export function querySubscription<QueryResult = unknown, QueryVariables = unknown>(
 	options: QuerySubscriptionOptions<QueryResult, QueryVariables>
 ) {
@@ -58,25 +78,60 @@ export function querySubscription<QueryResult = unknown, QueryVariables = unknow
 			return;
 		}
 
-		let unsubscribe: UnsubscribeFn | null;
+		let unsubscribe: UnsubscribeFn | null = null;
+		let mounted = true;
+		let connected = false;
+
+		// The subscription can continue for some time after the component unmounts.
+		// It does not change the state then.
+		const updateWhileMounted = (changes: Partial<Subscription<QueryResult>>) => {
+			if (mounted) {
+				update((old) => ({ ...old, ...changes }));
+			}
+		};
 
 		async function subscribe() {
-			unsubscribe = await subscribeToQuery<QueryResult, QueryVariables>({
-				...subscribeToQueryOptions,
-				onStatusChange: (status) => {
-					update((old) => ({ ...old, status }));
-				},
-				onUpdate: (updateData) => {
-					update((old) => ({
-						...old,
-						error: null,
-						data: updateData.response.data
-					}));
-				},
-				onChannelError: (errorData) => {
-					update((old) => ({ ...old, error: errorData, data: null }));
+			try {
+				unsubscribe = await subscribeToQuery<QueryResult, QueryVariables>({
+					...subscribeToQueryOptions,
+					onStatusChange: (status) => {
+						if (status === 'connected') {
+							connected = true;
+						}
+
+						updateWhileMounted({ status });
+					},
+					onUpdate: (updateData) => {
+						updateWhileMounted({ error: null, data: updateData.response.data });
+					},
+					onChannelError: (errorData) => {
+						updateWhileMounted({ error: errorData, data: null });
+					},
+					onError: (event) => {
+						// Before the first connection, `subscribeToQuery` rejects with this
+						// error, and the `catch` block below reports it. After other errors,
+						// `subscribeToQuery` tries again.
+						if (connected && event.data instanceof RequestRefusedError) {
+							updateWhileMounted({
+								error: subscriptionError('SUBSCRIPTION_STOPPED', event.data)
+							});
+						}
+
+						subscribeToQueryOptions.onError?.(event);
+					}
+				});
+
+				// The component can unmount before the channel opens.
+				if (!mounted) {
+					unsubscribe();
 				}
-			});
+			} catch (e) {
+				// The subscription did not start.
+				updateWhileMounted({
+					error: subscriptionError('SUBSCRIPTION_NOT_STARTED', e),
+					status: 'closed'
+				});
+			}
 		}
 
 		subscribe();
@@ -85,6 +140,8 @@ export function querySubscription<QueryResult = unknown, QueryVariables = unknow
 			if (unsubscribe) {
 				unsubscribe();
 			}
+
+			mounted = false;
 		};
 	});
 
